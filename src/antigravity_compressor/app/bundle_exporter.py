@@ -25,6 +25,7 @@ _BUNDLE_ROOT_FILES: tuple[str, ...] = (
 _BUNDLE_DIRS: tuple[str, ...] = (
     "src",
     "config",
+    "assets",
     ".antigravity/skills",
     ".github/workflows",
     "tests",

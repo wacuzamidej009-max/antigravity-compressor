@@ -10,7 +10,7 @@ from typing import Any
 
 DEFAULT_CONFIG_DICT: dict[str, Any] = {
     "project": {
-        "version": "32.2.0",
+        "version": "32.2.1",
         "usd_per_1m_input_tokens": 3.0,
     },
     "slicer": {

@@ -61,6 +61,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$Shortcut.TargetPath = '%VENV_PYW%'; " ^
     "$Shortcut.Arguments = '\"%ROOT_DIR%\launch_studio.pyw\"'; " ^
     "$Shortcut.WorkingDirectory = '%ROOT_DIR%'; " ^
+    "$Shortcut.IconLocation = '%ROOT_DIR%\assets\antigravity.ico,0'; " ^
     "$Shortcut.Description = 'Antigravity Commander Studio — Умное сжатие и авто-маршрутизация'; " ^
     "$Shortcut.Save()" >nul 2>nul
 

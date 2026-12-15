@@ -235,7 +235,10 @@ jobs:
       - name: Install PyInstaller
         run: python -m pip install --upgrade pip pyinstaller
 
-      - name: Build & self-test standalone AntigravityCommander.exe
+      - name: Build, optionally Authenticode-sign & self-test standalone AntigravityCommander.exe
+        env:
+          WINDOWS_CERT_PFX_BASE64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: python scripts/build_windows_exe.py
 
       - name: Upload Windows executable artifact
@@ -252,6 +255,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout tagged commit
         uses: actions/checkout@v4
@@ -276,6 +281,13 @@ jobs:
           (cd dist && sha256sum AntigravityCommander.exe *.zip > SHA256SUMS.txt)
           ls -lh dist/
           cat dist/SHA256SUMS.txt
+
+      - name: Generate GitHub SLSA Build Provenance Attestation for .exe and .zip
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/AntigravityCommander.exe
+            dist/*.zip
 
       - name: Publish or update GitHub Release with Windows .exe & verified ZIP archive
         env:
