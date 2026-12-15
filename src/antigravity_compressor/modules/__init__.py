@@ -14,10 +14,11 @@ from .antigravity_bridge import (
 )
 from .ast_slicer import ASTSlicer, CodeSliceResult, StructuralASTEngine
 from .command_wrapper import CommandWrapper, WrapExecutionResult
+from .context_eval import ContextEvalReport, ContextQualityEvaluator, EvalCase, EvalCaseResult
 from .context_pruner import ContextPruner, StructuredPayloadCompactor
 from .document_compactor import DocumentCompactor, DocumentSection, PageIndexResult, PageIndexRetriever
 from .egress_interceptor import IndentNormalizer, OutputStreamInterceptor
-from .gateway import GatewayProcessor, create_gateway_server, serve_gateway_background
+from .gateway import GatewayMetrics, GatewayProcessor, create_gateway_server, serve_gateway_background
 from .git_delta_context import GitDeltaExtractor, GitDeltaSnapshot
 from .git_hooks import BackgroundIndexerHook
 from .github_agents import (
@@ -56,13 +57,18 @@ __all__ = [
     "CommandQueueChannel",
     "CommandWrapper",
     "CompactedSchema",
+    "ContextEvalReport",
     "ContextPruner",
+    "ContextQualityEvaluator",
     "ConversationDeltaCompactor",
     "DeliveryMode",
     "DeliveryReport",
     "DocumentCompactor",
     "DocumentSection",
+    "EvalCase",
+    "EvalCaseResult",
     "GITHUB_CODING_AGENTS",
+    "GatewayMetrics",
     "GatewayProcessor",
     "GitDeltaExtractor",
     "GitDeltaSnapshot",

@@ -15,6 +15,7 @@ from .core.config import CompressorConfig
 from .core.project_registry import ProjectRegistry
 from .modules.antigravity_bridge import DeliveryMode
 from .modules.command_wrapper import CommandWrapper
+from .modules.context_eval import ContextQualityEvaluator
 from .modules.document_compactor import PageIndexRetriever
 from .modules.gateway import create_gateway_server
 from .modules.git_hooks import BackgroundIndexerHook
@@ -97,10 +98,18 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bench.add_argument("--repo", default=".", help="Target repository path")
     p_bench.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON report")
 
-    p_serve = sub.add_parser("serve", help="Start local OpenAI-compatible HTTP proxy (:8787)")
+    p_serve = sub.add_parser("serve", help="Start local OpenAI-compatible HTTP proxy (:8787) with /metrics")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=8787)
     p_serve.add_argument("--upstream", default="", help="Upstream OpenAI base URL (optional)")
+    p_serve.add_argument("--preset", default="", help="Upstream preset (lmstudio, vllm, sglang, anthropic, openrouter, deepseek, groq)")
+    p_serve.add_argument("--model", default="", help="Default upstream model ID")
+
+    p_eval = sub.add_parser("eval", help="Run ContextQualityEvaluator (Recall@K, MRR, Anchors, Patchability, P95)")
+    p_eval.add_argument("--repo", default=".")
+    p_eval.add_argument("--max-cases", type=int, default=6)
+    p_eval.add_argument("--min-recall", type=float, default=0.0, help="Fail with exit code 1 if Recall@K is below threshold")
+    p_eval.add_argument("--json", action="store_true", dest="as_json")
 
     p_mcp = sub.add_parser("mcp", help="Run stdio MCP server")
     p_mcp.add_argument("--repo", default=".")
@@ -317,12 +326,53 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "serve":
-        server = create_gateway_server(host=args.host, port=args.port, upstream_base_url=args.upstream)
-        print(f"Antigravity Gateway listening on http://{args.host}:{args.port}/v1")
+        server = create_gateway_server(
+            host=args.host,
+            port=args.port,
+            upstream_base_url=args.upstream,
+            preset=args.preset,
+            default_model=args.model,
+        )
+        print(
+            f"Antigravity Gateway v2 listening on http://{args.host}:{args.port}/v1 "
+            f"(metrics: /metrics, preset={args.preset or 'loopback'})"
+        )
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             server.shutdown()
+        return 0
+
+    if args.command == "eval":
+        ev = ContextQualityEvaluator().evaluate(Path(args.repo), max_cases=args.max_cases)
+        if args.as_json:
+            payload = {
+                "repo_root": ev.repo_root,
+                "mean_recall_at_k": ev.mean_recall_at_k,
+                "mrr": ev.mrr,
+                "min_anchor_retention_pct": ev.min_anchor_retention_pct,
+                "patchability_rate_pct": ev.patchability_rate_pct,
+                "mean_saving_pct": ev.mean_saving_pct,
+                "p50_latency_ms": ev.p50_latency_ms,
+                "p95_latency_ms": ev.p95_latency_ms,
+                "cases": [c.__dict__ for c in ev.cases],
+            }
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            print(f"=== ContextQualityEvaluator ({ev.repo_root}) ===")
+            for c in ev.cases:
+                print(
+                    f"- {c.name:36s} | recall={c.recall_at_k:.2f} | rr={c.reciprocal_rank:.2f} "
+                    f"| patchable={'YES' if c.patchable else 'NO ':3s} | saved={c.saving_pct:5.1f}% | {c.latency_ms:6.2f} ms"
+                )
+            print(
+                f"Summary: Recall@K={ev.mean_recall_at_k:.3f} | MRR={ev.mrr:.3f} | "
+                f"Anchors={ev.min_anchor_retention_pct:.1f}% | Patchability={ev.patchability_rate_pct:.1f}% | "
+                f"Saving={ev.mean_saving_pct:.1f}% | P50={ev.p50_latency_ms:.2f}ms | P95={ev.p95_latency_ms:.2f}ms"
+            )
+        if args.min_recall > 0 and ev.mean_recall_at_k < args.min_recall:
+            print(f"Eval gate failed: Recall@K {ev.mean_recall_at_k:.3f} < {args.min_recall:.3f}", file=sys.stderr)
+            return 1
         return 0
 
     if args.command == "mcp":

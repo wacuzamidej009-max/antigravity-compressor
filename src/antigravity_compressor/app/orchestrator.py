@@ -173,119 +173,132 @@ class AppOrchestrator:
 
         # Stage 2: Incremental SymbolGraph + L1/L2 Semantic Cache check
         graph = SymbolGraph(root)
-        graph.refresh()
-        repo_ast_hash = graph.compute_repo_ast_hash()
+        try:
+            graph.refresh()
+            repo_ast_hash = graph.compute_repo_ast_hash()
 
-        sem_cache_enabled = use_semantic_cache and bool(cfg.get("semantic_cache", "enabled", True))
-        sem_cache = SqliteVecSemanticCache(
-            ag_dir / "semantic_cache.db",
-            similarity_threshold=float(cfg.get("semantic_cache", "similarity_threshold", 0.88)),
-            ttl_seconds=int(cfg.get("semantic_cache", "ttl_seconds", 3600)),
-        )
-        cache_hit_obj = (
-            sem_cache.get(repo_ast_hash, f"{clean_order}\n{clean_logs}")
-            if sem_cache_enabled
-            else None
-        )
-
-        # Stage 3: AnchorGuard (extract indestructible anchors before compression)
-        anchors = self.anchor_guard.extract(clean_order, clean_logs)
-        anchor_values = AnchorGuard.to_force_tokens(anchors)
-
-        # Stage 4: StateCompactor + PrefixCacheGuard (freeze [SYSTEM_RULES] + [PROJECT_STATE])
-        rules_file = root / ".antigravityrules"
-        rules = (
-            rules_file.read_text(encoding="utf-8", errors="replace").strip()
-            if rules_file.is_file()
-            else "Return minimal SEARCH/REPLACE (with FILE: path) or unified diff only. No prose or recap."
-        )
-        state_file = ag_dir / "STATE.md"
-        napkin_file = ag_dir / "NAPKIN.md"
-        state_raw = (
-            state_file.read_text(encoding="utf-8", errors="replace")
-            if state_file.is_file()
-            else f"# Project: {project.alias}"
-        )
-        napkin_raw = (
-            napkin_file.read_text(encoding="utf-8", errors="replace") if napkin_file.is_file() else ""
-        )
-
-        state_compactor = StateCompactorAgent(
-            max_state_chars=int(cfg.get("state", "max_state_chars", 1500)),
-            max_napkin_chars=int(cfg.get("state", "max_napkin_chars", 600)),
-            similarity_threshold=float(cfg.get("state", "napkin_similarity_threshold", 0.72)),
-        )
-        compact_state = state_compactor.compact_state(state_raw)
-        compact_napkin = state_compactor.compact_napkin(napkin_raw)
-        combined_state = (
-            f"{compact_state}\n\n[NAPKIN_RULES]\n{compact_napkin}".strip()
-            if compact_napkin
-            else compact_state
-        )
-
-        prefix_file = prefix_cache_path_override or (
-            root / str(cfg.get("prefix_cache", "state_file", ".antigravity/prefix_cache.json"))
-        )
-        guard = PrefixCacheGuard(
-            prefix_file,
-            ttl_seconds=int(cfg.get("prefix_cache", "ttl_seconds", 300)),
-            flush_delta_chars=int(cfg.get("prefix_cache", "flush_delta_chars", 600)),
-        )
-        prefix_env = guard.build_prefix(system_rules=rules, current_state=combined_state)
-
-        # Stage 5: LazySkillLoader (at most 1 atomic micro-skill <= 400 chars)
-        skill_loader = LazySkillLoader(root, max_skill_chars=int(cfg.get("state", "max_skill_chars", 400)))
-        loaded_skill = skill_loader.select_skill(clean_order)
-
-        # Stage 6: GitDeltaExtractor + SymbolGraph ranking + ASTSlicer + SchemaCompactor + TestImpactMapper
-        git_delta = (
-            GitDeltaExtractor(root).extract()
-            if bool(cfg.get("slicer", "include_git_delta", True))
-            else None
-        )
-        ranked_files = graph.rank_files(
-            query_text=f"{clean_order} {clean_logs}",
-            anchors=anchor_values,
-            git_modified=git_delta.modified_files if git_delta else None,
-            top_k=int(cfg.get("slicer", "max_target_files", 3))
-            + int(cfg.get("slicer", "max_skeleton_files", 3)),
-        )
-        ranked_paths = [rf.rel_path for rf in ranked_files]
-        symbols_by_file = {rf.rel_path: graph.get_file_symbols(rf.rel_path) for rf in ranked_files}
-
-        schema_compactor = (
-            SchemaCompactor(max_schema_chars=int(cfg.get("schema_compactor", "max_schema_chars", 3000)))
-            if bool(cfg.get("schema_compactor", "enabled", True))
-            else None
-        )
-        slicer = ASTSlicer(
-            repo_root=root,
-            target_window_lines=int(cfg.get("slicer", "target_window_lines", 35)),
-            max_total_slice_chars=int(cfg.get("slicer", "max_total_slice_chars", 14000)),
-            reference_format=str(cfg.get("slicer", "reference_format", "symbolic_ir")),
-        )
-        slice_res = slicer.build_slices(
-            ranked_rel_paths=ranked_paths,
-            symbols_by_file=symbols_by_file,
-            query_and_logs=f"{clean_order}\n{clean_logs}",
-            max_target_files=int(cfg.get("slicer", "max_target_files", 3)),
-            max_skeleton_files=int(cfg.get("slicer", "max_skeleton_files", 3)),
-            schema_compactor=schema_compactor,
-        )
-
-        # Sanitize code slices too in case any hardcoded credential exists in repository files
-        slices_text = slice_res.rendered_slices
-        if sanitize_enabled and slices_text:
-            slices_text = sanitizer.sanitize(slices_text).sanitized_text
-
-        # Stage 7: PreFlightCriticAgent (missing called signatures from SymbolGraph)
-        preflight_block = ""
-        if bool(cfg.get("slicer", "use_preflight_critic", True)) and slices_text:
-            preflight_block = self.critic.collect_missing_signatures(
-                code_slices=slices_text,
-                included_files=slice_res.target_files + slice_res.skeleton_files,
-                symbol_graph=graph,
+            sem_cache_enabled = use_semantic_cache and bool(cfg.get("semantic_cache", "enabled", True))
+            sem_cache = SqliteVecSemanticCache(
+                ag_dir / "semantic_cache.db",
+                similarity_threshold=float(cfg.get("semantic_cache", "similarity_threshold", 0.88)),
+                ttl_seconds=int(cfg.get("semantic_cache", "ttl_seconds", 3600)),
             )
+            cache_hit_obj = (
+                sem_cache.get(repo_ast_hash, f"{clean_order}\n{clean_logs}")
+                if sem_cache_enabled
+                else None
+            )
+
+            # Stage 3: AnchorGuard (extract indestructible anchors before compression)
+            anchors = self.anchor_guard.extract(clean_order, clean_logs)
+            anchor_values = AnchorGuard.to_force_tokens(anchors)
+
+            # Stage 4: StateCompactor + PrefixCacheGuard (freeze [SYSTEM_RULES] + [PROJECT_STATE])
+            rules_file = root / ".antigravityrules"
+            rules = (
+                rules_file.read_text(encoding="utf-8", errors="replace").strip()
+                if rules_file.is_file()
+                else "Return minimal SEARCH/REPLACE (with FILE: path) or unified diff only. No prose or recap."
+            )
+            state_file = ag_dir / "STATE.md"
+            napkin_file = ag_dir / "NAPKIN.md"
+            state_raw = (
+                state_file.read_text(encoding="utf-8", errors="replace")
+                if state_file.is_file()
+                else f"# Project: {project.alias}"
+            )
+            napkin_raw = (
+                napkin_file.read_text(encoding="utf-8", errors="replace") if napkin_file.is_file() else ""
+            )
+
+            state_compactor = StateCompactorAgent(
+                max_state_chars=int(cfg.get("state", "max_state_chars", 1500)),
+                max_napkin_chars=int(cfg.get("state", "max_napkin_chars", 600)),
+                similarity_threshold=float(cfg.get("state", "napkin_similarity_threshold", 0.72)),
+            )
+            compact_state = state_compactor.compact_state(state_raw)
+            compact_napkin = state_compactor.compact_napkin(napkin_raw)
+            combined_state = (
+                f"{compact_state}\n\n[NAPKIN_RULES]\n{compact_napkin}".strip()
+                if compact_napkin
+                else compact_state
+            )
+
+            prefix_file = prefix_cache_path_override or (
+                root / str(cfg.get("prefix_cache", "state_file", ".antigravity/prefix_cache.json"))
+            )
+            guard = PrefixCacheGuard(
+                prefix_file,
+                ttl_seconds=int(cfg.get("prefix_cache", "ttl_seconds", 300)),
+                flush_delta_chars=int(cfg.get("prefix_cache", "flush_delta_chars", 600)),
+            )
+            prefix_env = guard.build_prefix(system_rules=rules, current_state=combined_state)
+
+            # Stage 5: LazySkillLoader (at most 1 atomic micro-skill <= 400 chars)
+            skill_loader = LazySkillLoader(root, max_skill_chars=int(cfg.get("state", "max_skill_chars", 400)))
+            loaded_skill = skill_loader.select_skill(clean_order)
+
+            # Stage 6: GitDeltaExtractor + SymbolGraph ranking + ASTSlicer + SchemaCompactor + TestImpactMapper
+            git_delta = (
+                GitDeltaExtractor(root).extract()
+                if bool(cfg.get("slicer", "include_git_delta", True))
+                else None
+            )
+            ranked_files = graph.rank_files(
+                query_text=f"{clean_order} {clean_logs}",
+                anchors=anchor_values,
+                git_modified=git_delta.modified_files if git_delta else None,
+                top_k=int(cfg.get("slicer", "max_target_files", 3))
+                + int(cfg.get("slicer", "max_skeleton_files", 3)),
+            )
+            ranked_paths = [rf.rel_path for rf in ranked_files]
+            file_scores = {rf.rel_path: rf.score for rf in ranked_files}
+            symbols_by_file = {}
+            for rf in ranked_files:
+                matched_set = set(rf.matched_symbols)
+                if matched_set:
+                    all_syms = graph.get_file_symbols(rf.rel_path)
+                    symbols_by_file[rf.rel_path] = [s for s in all_syms if s.name in matched_set]
+                else:
+                    symbols_by_file[rf.rel_path] = []
+
+            schema_compactor = (
+                SchemaCompactor(max_schema_chars=int(cfg.get("schema_compactor", "max_schema_chars", 3000)))
+                if bool(cfg.get("schema_compactor", "enabled", True))
+                else None
+            )
+            slicer = ASTSlicer(
+                repo_root=root,
+                target_window_lines=int(cfg.get("slicer", "target_window_lines", 35)),
+                max_total_slice_chars=int(cfg.get("slicer", "max_total_slice_chars", 14000)),
+                reference_format=str(cfg.get("slicer", "reference_format", "symbolic_ir")),
+            )
+            slice_res = slicer.build_slices(
+                ranked_rel_paths=ranked_paths,
+                symbols_by_file=symbols_by_file,
+                query_and_logs=f"{clean_order}\n{clean_logs}",
+                max_target_files=int(cfg.get("slicer", "max_target_files", 3)),
+                max_skeleton_files=int(cfg.get("slicer", "max_skeleton_files", 3)),
+                schema_compactor=schema_compactor,
+                file_scores=file_scores,
+                target_score_ratio=float(cfg.get("slicer", "target_score_ratio", 0.42)),
+            )
+
+            # Sanitize code slices too in case any hardcoded credential exists in repository files
+            slices_text = slice_res.rendered_slices
+            if sanitize_enabled and slices_text:
+                slices_text = sanitizer.sanitize(slices_text).sanitized_text
+
+            # Stage 7: PreFlightCriticAgent (missing called signatures from SymbolGraph via batch SQL)
+            preflight_block = ""
+            if bool(cfg.get("slicer", "use_preflight_critic", True)) and slices_text:
+                preflight_block = self.critic.collect_missing_signatures(
+                    code_slices=slices_text,
+                    included_files=slice_res.target_files + slice_res.skeleton_files,
+                    symbol_graph=graph,
+                )
+        finally:
+            graph.close()
 
         # Impacted unit test signatures
         tests_block = ""

@@ -93,16 +93,21 @@ class ProjectRegistry:
             "target",
         }
         checked = 0
-        for p in repo_root.rglob("*"):
-            if any(part in ignored for part in p.parts):
-                continue
-            if p.is_file():
-                lang = _STACK_HINTS.get(p.suffix.lower())
-                if lang:
-                    found.add(lang)
+        for dirpath, dirnames, filenames in os.walk(str(repo_root), topdown=True):
+            dirnames[:] = [d for d in dirnames if d not in ignored]
+            # Limit walk depth to 3 levels for fast stack detection on huge monorepos
+            rel_depth = Path(dirpath).relative_to(repo_root).parts
+            if len(rel_depth) >= 3:
+                dirnames[:] = []
+            for fname in filenames:
+                dot = fname.rfind(".")
+                if dot != -1:
+                    lang = _STACK_HINTS.get(fname[dot:].lower())
+                    if lang:
+                        found.add(lang)
                 checked += 1
                 if checked >= 300:
-                    break
+                    return sorted(found) or ["Generic"]
         return sorted(found) or ["Generic"]
 
     @staticmethod

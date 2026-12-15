@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -43,13 +44,14 @@ class RepoPacker:
 
     def _collect_source_files(self) -> list[Path]:
         files: list[Path] = []
-        for p in sorted(self.repo_root.rglob("*")):
-            if any(part in _IGNORED_DIRS for part in p.parts):
-                continue
-            if not p.is_file():
-                continue
-            if p.suffix.lower() in _SOURCE_EXTENSIONS or p.name in {"pyproject.toml", "README.md"}:
-                files.append(p)
+        for dirpath, dirnames, filenames in os.walk(str(self.repo_root), topdown=True):
+            dirnames[:] = [d for d in dirnames if d not in _IGNORED_DIRS]
+            for fname in filenames:
+                dot = fname.rfind(".")
+                ext = fname[dot:].lower() if dot != -1 else ""
+                if ext in _SOURCE_EXTENSIONS or fname in {"pyproject.toml", "README.md"}:
+                    files.append(Path(dirpath) / fname)
+        files.sort()
         return files
 
     def pack(self, output_format: str = "xml", sanitize_secrets: bool = True) -> RepoPackReport:

@@ -23,6 +23,7 @@ DEFAULT_CONFIG_DICT: dict[str, Any] = {
         "use_preflight_critic": True,
         "reference_format": "symbolic_ir",
         "wire_format": "standard",
+        "target_score_ratio": 0.42,
     },
     "pruner": {
         "llmlingua_rate": 0.45,

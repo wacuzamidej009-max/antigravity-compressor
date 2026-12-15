@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import ast
+import os
 from dataclasses import dataclass
 from pathlib import Path
+
+_TEST_FILE_CACHE: dict[tuple[str, int], tuple[str, list[str]]] = {}
 
 
 @dataclass(frozen=True)
@@ -60,8 +63,30 @@ class TestImpactMapper:
         symbols = {s for s in (changed_symbols or []) if len(s) >= 3}
         scored: list[tuple[int, ImpactedTestSlice]] = []
 
-        for test_file in sorted(self.tests_path.rglob("test_*.py")):
-            text = test_file.read_text(encoding="utf-8", errors="replace")
+        test_files: list[Path] = []
+        for dirpath, dirnames, filenames in os.walk(str(self.tests_path), topdown=True):
+            dirnames[:] = [d for d in dirnames if d not in {"__pycache__", ".pytest_cache", ".git"}]
+            for fname in filenames:
+                if fname.startswith("test_") and fname.endswith(".py"):
+                    test_files.append(Path(dirpath) / fname)
+        test_files.sort()
+
+        for test_file in test_files:
+            try:
+                mtime_ns = test_file.stat().st_mtime_ns
+            except OSError:
+                continue
+            cache_key = (str(test_file), mtime_ns)
+            cached = _TEST_FILE_CACHE.get(cache_key)
+            if cached is None:
+                text = test_file.read_text(encoding="utf-8", errors="replace")
+                sigs = self._extract_test_signatures(text)
+                if len(_TEST_FILE_CACHE) > 512:
+                    _TEST_FILE_CACHE.clear()
+                _TEST_FILE_CACHE[cache_key] = (text, sigs)
+            else:
+                text, sigs = cached
+
             rel = test_file.relative_to(self.repo_root).as_posix()
             matches: list[str] = []
             for stem in stems:
@@ -71,7 +96,6 @@ class TestImpactMapper:
                 if sym in text:
                     matches.append(f"symbol:{sym}")
             if matches:
-                sigs = self._extract_test_signatures(text)
                 scored.append(
                     (
                         len(matches),

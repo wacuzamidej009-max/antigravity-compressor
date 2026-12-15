@@ -5,11 +5,14 @@ from __future__ import annotations
 import ast
 import hashlib
 import math
+import os
 import re
 import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
+
+_CAMEL_SPLIT_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 _IGNORED_DIRS = {
     ".git",
@@ -79,10 +82,37 @@ class SymbolGraph:
     def __init__(self, repo_root: Path, db_path: Path | None = None) -> None:
         self.repo_root = repo_root.resolve()
         self.db_path = (db_path or (self.repo_root / ".antigravity" / "symbol_graph.db")).resolve()
+        self._conn: sqlite3.Connection | None = None
+
+    def __enter__(self) -> SymbolGraph:
+        self._connect()
+        return self
+
+    def __exit__(self, exc_type, exc, tb) -> None:
+        self.close()
+
+    def close(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+
+    def __del__(self) -> None:
+        self.close()
 
     def _connect(self) -> sqlite3.Connection:
+        if self._conn is not None:
+            return self._conn
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(self.db_path)
+        try:
+            conn.execute("PRAGMA journal_mode=MEMORY")
+            conn.execute("PRAGMA synchronous=OFF")
+            conn.execute("PRAGMA temp_store=MEMORY")
+        except sqlite3.DatabaseError:
+            pass
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS files (
@@ -108,7 +138,27 @@ class SymbolGraph:
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_symbols_name ON symbols(name)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_symbols_path ON symbols(rel_path)")
+        conn.commit()
+        self._conn = conn
         return conn
+
+    @staticmethod
+    def _tokenize_identifier(text: str) -> list[str]:
+        """Splits identifiers on snake_case and CamelCase while keeping whole lowered token."""
+        out: list[str] = []
+        for raw in _WORD_RE.findall(text):
+            low = raw.lower()
+            out.append(low)
+            for chunk in raw.split("_"):
+                if not chunk:
+                    continue
+                parts = _CAMEL_SPLIT_RE.split(chunk)
+                if len(parts) > 1 or "_" in raw:
+                    for p in parts:
+                        pl = p.lower()
+                        if len(pl) >= 2 and pl != low:
+                            out.append(pl)
+        return out
 
     @staticmethod
     def _extract_python_symbols(
@@ -205,12 +255,18 @@ class SymbolGraph:
 
     def _iter_repo_files(self) -> list[Path]:
         found: list[Path] = []
-        for p in self.repo_root.rglob("*"):
-            if any(part in _IGNORED_DIRS for part in p.parts):
-                continue
-            if p.is_file() and p.suffix.lower() in _SOURCE_EXTENSIONS:
-                found.append(p)
-        return sorted(found)
+        root_str = str(self.repo_root)
+        for dirpath, dirnames, filenames in os.walk(root_str, topdown=True):
+            # Prune ignored directories in place so os.walk never enters .git/.venv/node_modules
+            dirnames[:] = [d for d in dirnames if d not in _IGNORED_DIRS]
+            for fname in filenames:
+                dot = fname.rfind(".")
+                if dot == -1:
+                    continue
+                if fname[dot:].lower() in _SOURCE_EXTENSIONS:
+                    found.append(Path(dirpath) / fname)
+        found.sort()
+        return found
 
     def refresh(self) -> dict[str, int]:
         """Incrementally updates only added, changed, or deleted files."""
@@ -223,55 +279,58 @@ class SymbolGraph:
         removed = 0
         skipped = 0
 
-        with self._connect() as conn:
-            existing = {
-                row[0]: (int(row[1]), int(row[2]))
-                for row in conn.execute("SELECT rel_path, mtime_ns, file_size FROM files").fetchall()
-            }
+        conn = self._connect()
+        existing = {
+            row[0]: (int(row[1]), int(row[2]))
+            for row in conn.execute("SELECT rel_path, mtime_ns, file_size FROM files").fetchall()
+        }
 
-            stale_paths = [rel for rel in existing if rel not in current_map]
-            for rel in stale_paths:
-                conn.execute("DELETE FROM files WHERE rel_path = ?", (rel,))
-                conn.execute("DELETE FROM symbols WHERE rel_path = ?", (rel,))
-                removed += 1
+        stale_paths = [rel for rel in existing if rel not in current_map]
+        for rel in stale_paths:
+            conn.execute("DELETE FROM files WHERE rel_path = ?", (rel,))
+            conn.execute("DELETE FROM symbols WHERE rel_path = ?", (rel,))
+            removed += 1
 
-            for rel, path in current_map.items():
-                try:
-                    st = path.stat()
-                except OSError:
-                    continue
-                if rel in existing and existing[rel] == (st.st_mtime_ns, st.st_size):
-                    skipped += 1
-                    continue
+        for rel, path in current_map.items():
+            try:
+                st = path.stat()
+            except OSError:
+                continue
+            if rel in existing and existing[rel] == (st.st_mtime_ns, st.st_size):
+                skipped += 1
+                continue
 
-                text = path.read_text(encoding="utf-8", errors="replace")
-                digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()[:16]
-                if path.suffix.lower() == ".py":
-                    syms, imports = self._extract_python_symbols(rel, text)
-                else:
-                    syms = self._extract_regex_symbols(rel, text, path.suffix.lower())
-                    imports = []
+            text = path.read_text(encoding="utf-8", errors="replace")
+            digest = hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()[:16]
+            if path.suffix.lower() == ".py":
+                syms, imports = self._extract_python_symbols(rel, text)
+            else:
+                syms = self._extract_regex_symbols(rel, text, path.suffix.lower())
+                imports = []
 
-                conn.execute("DELETE FROM symbols WHERE rel_path = ?", (rel,))
-                conn.execute(
+            conn.execute("DELETE FROM symbols WHERE rel_path = ?", (rel,))
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO files (rel_path, mtime_ns, file_size, content_hash, imports)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (rel, st.st_mtime_ns, st.st_size, digest, ",".join(imports)),
+            )
+            if syms:
+                conn.executemany(
                     """
-                    INSERT OR REPLACE INTO files (rel_path, mtime_ns, file_size, content_hash, imports)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO symbols (rel_path, name, kind, lineno, end_lineno, signature)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """,
-                    (rel, st.st_mtime_ns, st.st_size, digest, ",".join(imports)),
+                    [
+                        (s.rel_path, s.name, s.kind, s.lineno, s.end_lineno, s.signature)
+                        for s in syms
+                    ],
                 )
-                if syms:
-                    conn.executemany(
-                        """
-                        INSERT INTO symbols (rel_path, name, kind, lineno, end_lineno, signature)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                        """,
-                        [
-                            (s.rel_path, s.name, s.kind, s.lineno, s.end_lineno, s.signature)
-                            for s in syms
-                        ],
-                    )
-                updated += 1
+            updated += 1
+
+        if updated > 0 or removed > 0:
+            conn.commit()
 
         return {
             "total_files": len(current_map),
@@ -292,29 +351,57 @@ class SymbolGraph:
         return h.hexdigest()[:20]
 
     def lookup_symbol(self, name: str, limit: int = 5) -> list[SymbolRecord]:
-        with self._connect() as conn:
-            rows = conn.execute(
-                """
-                SELECT rel_path, name, kind, lineno, end_lineno, signature
-                FROM symbols
-                WHERE name = ?
-                LIMIT ?
-                """,
-                (name, limit),
-            ).fetchall()
+        conn = self._connect()
+        rows = conn.execute(
+            """
+            SELECT rel_path, name, kind, lineno, end_lineno, signature
+            FROM symbols
+            WHERE name = ?
+            LIMIT ?
+            """,
+            (name, limit),
+        ).fetchall()
         return [SymbolRecord(*r) for r in rows]
 
-    def get_file_symbols(self, rel_path: str) -> list[SymbolRecord]:
-        with self._connect() as conn:
+    def lookup_symbols_batch(
+        self, names: list[str], limit_per_name: int = 2
+    ) -> dict[str, list[SymbolRecord]]:
+        """Batch-fetches symbols for many names in a single SQL query (eliminates N+1 DB lookups)."""
+        unique = list(dict.fromkeys(n for n in names if n))
+        if not unique:
+            return {}
+        conn = self._connect()
+        result: dict[str, list[SymbolRecord]] = {}
+        # Chunk to stay safely below SQLite's max variable limit (999)
+        for i in range(0, len(unique), 400):
+            chunk = unique[i : i + 400]
+            placeholders = ",".join("?" for _ in chunk)
             rows = conn.execute(
-                """
+                f"""
                 SELECT rel_path, name, kind, lineno, end_lineno, signature
                 FROM symbols
-                WHERE rel_path = ?
-                ORDER BY lineno
+                WHERE name IN ({placeholders})
                 """,
-                (rel_path,),
+                chunk,
             ).fetchall()
+            for r in rows:
+                rec = SymbolRecord(*r)
+                bucket = result.setdefault(rec.name, [])
+                if len(bucket) < limit_per_name:
+                    bucket.append(rec)
+        return result
+
+    def get_file_symbols(self, rel_path: str) -> list[SymbolRecord]:
+        conn = self._connect()
+        rows = conn.execute(
+            """
+            SELECT rel_path, name, kind, lineno, end_lineno, signature
+            FROM symbols
+            WHERE rel_path = ?
+            ORDER BY lineno
+            """,
+            (rel_path,),
+        ).fetchall()
         return [SymbolRecord(*r) for r in rows]
 
     def rank_files(
@@ -325,10 +412,10 @@ class SymbolGraph:
         top_k: int = 6,
         exclude_tests: bool = True,
     ) -> list[RankedFile]:
-        """Rank files combining BM25 lexical relevance, anchor hits, git delta, and import PageRank."""
-        with self._connect() as conn:
-            file_rows = conn.execute("SELECT rel_path, imports FROM files").fetchall()
-            sym_rows = conn.execute("SELECT rel_path, name FROM symbols").fetchall()
+        """Rank files combining CamelCase/snake_case BM25, anchor hits, git delta, and PageRank."""
+        conn = self._connect()
+        file_rows = conn.execute("SELECT rel_path, imports FROM files").fetchall()
+        sym_rows = conn.execute("SELECT rel_path, name FROM symbols").fetchall()
 
         if not file_rows:
             return []
@@ -337,11 +424,13 @@ class SymbolGraph:
         for rel, name in sym_rows:
             symbols_by_file[rel].append(name)
 
-        query_tokens = [t.lower() for t in _WORD_RE.findall(query_text)]
+        query_tokens = self._tokenize_identifier(query_text)
+        query_token_set = set(query_tokens)
         anchor_lower = [a.lower() for a in (anchors or [])]
+        anchor_set = set(anchor_lower)
         git_set = set(git_modified or [])
 
-        # Build lightweight BM25 corpus per file (path tokens + symbol names + imports)
+        # Build lightweight BM25 corpus per file (path tokens + CamelCase/snake_case symbol tokens)
         docs: dict[str, Counter[str]] = {}
         df: Counter[str] = Counter()
         imports_by_file: dict[str, list[str]] = {}
@@ -353,10 +442,9 @@ class SymbolGraph:
                 continue
             imps = [x.strip() for x in imp_str.split(",") if x.strip()]
             imports_by_file[rel] = imps
-            bag_tokens = [t.lower() for t in _WORD_RE.findall(rel.replace("/", " ").replace(".", " "))]
+            bag_tokens = self._tokenize_identifier(rel.replace("/", " ").replace(".", " "))
             for s in symbols_by_file.get(rel, []):
-                bag_tokens.append(s.lower())
-                bag_tokens.extend(t.lower() for t in _WORD_RE.findall(s))
+                bag_tokens.extend(self._tokenize_identifier(s))
             counts = Counter(bag_tokens)
             docs[rel] = counts
             for tok in counts:
@@ -375,7 +463,7 @@ class SymbolGraph:
         for rel, counts in docs.items():
             dl = sum(counts.values())
             bm25 = 0.0
-            for qt in set(query_tokens):
+            for qt in query_token_set:
                 tf = counts.get(qt, 0)
                 if tf == 0:
                     continue
@@ -384,6 +472,7 @@ class SymbolGraph:
 
             rel_l = rel.lower()
             stem_l = Path(rel).stem.lower()
+            stem_compact = stem_l.replace("_", "")
             anchor_bonus = 0.0
             matched_syms: list[str] = []
 
@@ -391,13 +480,13 @@ class SymbolGraph:
                 base_a = a.split(":")[0]
                 if base_a == rel_l or rel_l.endswith(base_a) or base_a in rel_l:
                     anchor_bonus += 12.0
-            if stem_l in set(query_tokens):
-                anchor_bonus += 4.0
+            if stem_l in query_token_set or stem_compact in query_token_set:
+                anchor_bonus += 6.0
 
             for sym in symbols_by_file.get(rel, []):
                 sym_l = sym.lower()
-                if sym_l in anchor_lower or sym_l in set(query_tokens):
-                    anchor_bonus += 5.0
+                if sym_l in anchor_set or sym_l in query_token_set:
+                    anchor_bonus += 7.0
                     if sym not in matched_syms:
                         matched_syms.append(sym)
 

@@ -70,14 +70,18 @@ class PreFlightCriticAgent:
         seen_names: set[str] = set()
         injected: list[str] = []
 
+        candidates: list[str] = []
         for name in called:
             if name in _BUILTIN_SKIP or name in seen_names:
                 continue
             seen_names.add(name)
             if f"def {name}(" in code_slices or f"class {name}" in code_slices:
                 continue
-            matches = symbol_graph.lookup_symbol(name, limit=2)
-            for rec in matches:
+            candidates.append(name)
+
+        batch_matches = symbol_graph.lookup_symbols_batch(candidates, limit_per_name=2)
+        for name in candidates:
+            for rec in batch_matches.get(name, ()):
                 if rec.rel_path in included_set:
                     continue
                 injected.append(f"# {rec.rel_path}: {rec.signature}")

@@ -162,10 +162,11 @@ jobs:
           print(f"Compression gate OK: saving={rep['mean_saving_pct']}%, anchors={rep['min_anchor_retention_pct']}%")
           PY
 
-      - name: Audit repository with PromptFirewall & export Symbolic Machine-IR snapshot
+      - name: Audit repository with PromptFirewall, run ContextQualityEvaluator & export Symbolic Machine-IR
         env:
           PYTHONPATH: src
         run: |
+          python -m antigravity_compressor.cli eval --repo . --min-recall 0.90 --json > eval_report.json
           python -m antigravity_compressor.cli repomix --repo . --format ir --output repo_symbolic_ir.txt
           python -m antigravity_compressor.cli export-bundle --repo . --verify
 
@@ -175,6 +176,7 @@ jobs:
           name: ag-compress-optimization-report
           path: |
             shadow_report.json
+            eval_report.json
             repo_symbolic_ir.txt
 
   ai-pr-review:

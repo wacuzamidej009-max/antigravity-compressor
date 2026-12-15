@@ -232,12 +232,18 @@ class ASTSlicer:
         max_target_files: int = 3,
         max_skeleton_files: int = 3,
         schema_compactor=None,
+        file_scores: dict[str, float] | None = None,
+        target_score_ratio: float = 0.42,
     ) -> CodeSliceResult:
         line_hints = self._extract_line_hints(query_and_logs)
         target_files: list[str] = []
         skeleton_files: list[str] = []
         raw_combined_chars = 0
         blocks: list[tuple[str, str]] = []
+
+        top_score = 0.0
+        if file_scores and ranked_rel_paths:
+            top_score = max((file_scores.get(p, 0.0) for p in ranked_rel_paths), default=0.0)
 
         used_chars = 0
         for idx, rel in enumerate(ranked_rel_paths[: max_target_files + max_skeleton_files]):
@@ -247,13 +253,16 @@ class ASTSlicer:
             raw = path.read_text(encoding="utf-8", errors="replace")
             raw_combined_chars += len(raw)
 
+            score_val = file_scores.get(rel, top_score) if file_scores else top_score
+            is_high_relevance = (idx == 0) or (top_score <= 0.0) or (score_val >= top_score * target_score_ratio)
+
             # Route schemas (SQL DDL, OpenAPI JSON, JSON Schema, GraphQL) to SchemaCompactor
             if schema_compactor is not None and schema_compactor.can_compact(path, raw):
                 compacted = schema_compactor.compact_auto(path, raw)
                 header = f"### {rel} (schema:{compacted.kind})"
                 body = compacted.compact_dsl
                 target_files.append(rel)
-            elif idx < max_target_files:
+            elif len(target_files) < max_target_files and is_high_relevance:
                 hints: list[int] = []
                 for hint_path, lines in line_hints.items():
                     if rel.endswith(hint_path) or hint_path.endswith(rel):

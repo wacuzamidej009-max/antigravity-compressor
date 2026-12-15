@@ -44,6 +44,11 @@ class SqliteVecSemanticCache:
     def _connect(self) -> sqlite3.Connection:
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(self.db_path)
+        try:
+            conn.execute("PRAGMA journal_mode=MEMORY")
+            conn.execute("PRAGMA synchronous=OFF")
+        except sqlite3.DatabaseError:
+            pass
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS semantic_cache (
