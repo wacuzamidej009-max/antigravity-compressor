@@ -1,0 +1,137 @@
+# Antigravity Compressor & Commander — Unified Configuration (v32.0)
+
+[project]
+version = "32.0.0"
+usd_per_1m_input_tokens = 3.0
+
+[slicer]
+target_window_lines = 35
+max_repo_map_files = 40
+max_total_slice_chars = 14000
+max_target_files = 3
+max_skeleton_files = 3
+include_git_delta = true
+use_preflight_critic = true
+reference_format = "symbolic_ir"
+wire_format = "standard"
+
+[pruner]
+llmlingua_rate = 0.45
+max_log_chars = 4000
+convert_json_records_to_tsv = true
+strip_vendor_tracebacks = true
+
+[state]
+max_state_chars = 1500
+max_napkin_chars = 600
+max_skill_chars = 400
+napkin_similarity_threshold = 0.72
+
+[prefix_cache]
+ttl_seconds = 300
+flush_delta_chars = 600
+state_file = ".antigravity/prefix_cache.json"
+
+[semantic_cache]
+enabled = true
+similarity_threshold = 0.88
+ttl_seconds = 3600
+
+[security]
+sanitize_secrets = true
+restore_secrets_on_reply = true
+redact_pii = true
+neutralize_prompt_injections = true
+audit_patch_safety = true
+block_unsafe_patches = false
+
+[memory]
+enabled = true
+max_recall_items = 4
+max_recall_chars = 500
+
+[documents]
+enabled = true
+max_doc_chars = 3500
+top_k_sections = 3
+
+[observability]
+trace_jsonl_enabled = true
+
+[router]
+max_local_chars = 2500
+circuit_breaker_max_failures = 3
+circuit_breaker_cooldown_seconds = 120
+ollama_url = "http://127.0.0.1:11434"
+ollama_model = "qwen2.5-coder:7b"
+ollama_timeout_seconds = 60
+openai_compat_preset = ""
+openai_compat_base_url = ""
+openai_compat_model = ""
+openai_compat_api_key_env = "OPENROUTER_API_KEY"
+openai_compat_timeout_seconds = 60
+gemini_base_url = "https://generativelanguage.googleapis.com/v1beta"
+gemini_model = "gemini-2.5-flash"
+gemini_api_key_env = "GEMINI_API_KEY"
+gemini_timeout_seconds = 60
+
+[speculative_router]
+enabled = true
+draft_tiers = ["local_ollama", "openai_compat", "gemini_api"]
+max_draft_attempts = 3
+escalate_on_fail = true
+run_impacted_tests = true
+sandbox_test_timeout_seconds = 60
+fallback_to_unittest = true
+
+[history]
+keep_recent_messages = 4
+fold_min_chars = 350
+
+[egress]
+strip_think_tags = true
+normalize_search_replace_indent = true
+tab_size = 4
+
+[tool_interceptor]
+max_summary_lines = 15
+deduplicate_errors = true
+
+[schema_compactor]
+enabled = true
+max_schema_chars = 3000
+supported_extensions = [".sql", ".json", ".openapi.json", ".graphql", ".gql"]
+
+[test_impact]
+enabled = true
+tests_dir = "tests"
+max_impacted_tests = 5
+max_test_chars = 1500
+
+[wrap]
+auto_copy_clipboard = true
+max_summary_lines = 15
+include_traceback_slices = true
+
+[verification]
+run_ast_check = true
+run_ruff = true
+run_pytest = false
+post_apply_verify_cmd = ["pytest", "-q", "--maxfail=1"]
+
+[budget]
+max_tokens = 6000
+dominant_non_code_pct = 40.0
+dominant_code_pct = 75.0
+
+[bridge]
+default_mode = "window_paste_and_send"
+window_title_hints = ["Antigravity", "Anti-Gravity"]
+focus_delay_ms = 220
+paste_delay_ms = 120
+fallback_to_clipboard = true
+
+[gateway]
+host = "127.0.0.1"
+port = 8787
+upstream_base_url = ""

@@ -1,0 +1,25 @@
+# Python & environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+build/
+*.egg-info/
+
+# Local runtime state & caches
+.bg-logs/
+.antigravity/*.db
+.antigravity/*.sqlite
+.antigravity/*.json
+.antigravity/*.jsonl
+.antigravity/traces.jsonl
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Generated release artifacts & large local source sheets
+dist/
+sources/
+shadow_report.json
+repo_symbolic_ir.txt

@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "antigravity-compressor": {
+      "command": "python",
+      "args": [
+        "-m",
+        "antigravity_compressor.cli",
+        "mcp",
+        "--repo",
+        "."
+      ],
+      "env": {
+        "PYTHONPATH": "src"
+      }
+    }
+  }
+}

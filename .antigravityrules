@@ -1,0 +1,4 @@
+Return minimal SEARCH/REPLACE blocks (preceded by `FILE: relative/path.ext`) or strict unified diff only.
+Preserve every identifier, file path, CLI flag, and error code listed in [MUST_KEEP_ANCHORS].
+No greetings, prose recaps, or repeated unchanged code.
+Keep patches syntactically valid and update impacted tests in the same response when behavior changes.
