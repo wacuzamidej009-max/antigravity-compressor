@@ -114,7 +114,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_mcp = sub.add_parser("mcp", help="Run stdio MCP server")
     p_mcp.add_argument("--repo", default=".")
 
-    sub.add_parser("gui", help="Launch Antigravity Commander desktop application")
+    sub.add_parser("gui", help="Launch classic Antigravity Commander Tkinter application")
+
+    p_studio = sub.add_parser("studio", help="Launch modern simplified Antigravity Commander Web Studio window")
+    p_studio.add_argument("--port", type=int, default=0, help="Local port (0 = auto free port)")
+    p_studio.add_argument("--no-browser", action="store_true", help="Do not auto-open app window")
+    p_studio.add_argument("--self-test", action="store_true", help="Run headless verification and exit")
+    p_studio.add_argument("--self-test-out", default=None, help="Optional JSON output file for --self-test")
 
     p_exp = sub.add_parser("export-bundle", help="Build portable v32.0 ZIP bundle with SHA-256 manifest")
     p_exp.add_argument("--repo", default=".")
@@ -383,6 +389,14 @@ def main(argv: list[str] | None = None) -> int:
         from .app.commander_gui import launch_commander
 
         launch_commander(backend=AppOrchestrator())
+        return 0
+
+    if args.command == "studio":
+        from .app.web_studio import launch_web_studio, run_studio_self_test
+
+        if args.self_test:
+            return run_studio_self_test(out_file=args.self_test_out)
+        launch_web_studio(port=args.port, open_window=not args.no_browser)
         return 0
 
     if args.command == "export-bundle":

@@ -59,19 +59,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
     "$Desktop = [Environment]::GetFolderPath('Desktop'); " ^
     "$Shortcut = $Wsh.CreateShortcut((Join-Path $Desktop 'Antigravity Commander.lnk')); " ^
     "$Shortcut.TargetPath = '%VENV_PYW%'; " ^
-    "$Shortcut.Arguments = '\"%ROOT_DIR%\launch_commander.pyw\"'; " ^
+    "$Shortcut.Arguments = '\"%ROOT_DIR%\launch_studio.pyw\"'; " ^
     "$Shortcut.WorkingDirectory = '%ROOT_DIR%'; " ^
-    "$Shortcut.Description = 'Antigravity Commander v32.0 — Сжатие и доставка приказов в Antigravity'; " ^
+    "$Shortcut.Description = 'Antigravity Commander Studio — Умное сжатие и авто-маршрутизация'; " ^
     "$Shortcut.Save()" >nul 2>nul
 
 if %errorlevel%==0 (
     echo [OK] Ярлык «Antigravity Commander» создан на Рабочем столе.
 ) else (
-    echo [INFO] Не удалось создать ярлык автоматически; запускайте launch_commander.pyw вручную.
+    echo [INFO] Не удалось создать ярлык автоматически; запускайте launch_studio.pyw вручную.
 )
 
 echo.
-echo Установка завершена! Запускаю Antigravity Commander...
-start "" "%VENV_PYW%" "%ROOT_DIR%\launch_commander.pyw"
+echo Установка завершена! Запускаю Antigravity Commander Studio...
+start "" "%VENV_PYW%" "%ROOT_DIR%\launch_studio.pyw"
 endlocal
 exit /b 0

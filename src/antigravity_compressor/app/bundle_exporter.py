@@ -13,6 +13,7 @@ from .. import __version__
 
 _BUNDLE_ROOT_FILES: tuple[str, ...] = (
     "pyproject.toml",
+    "launch_studio.pyw",
     "launch_commander.pyw",
     "install_commander.bat",
     "install_commander.sh",

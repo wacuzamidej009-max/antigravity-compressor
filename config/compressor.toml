@@ -1,7 +1,7 @@
 # Antigravity Compressor & Commander — Unified Configuration (v32.0)
 
 [project]
-version = "32.1.0"
+version = "32.2.0"
 usd_per_1m_input_tokens = 3.0
 
 [slicer]

@@ -98,9 +98,36 @@ jobs:
           name: ag-compress-pr-review
           path: pr_review.md
 
+  build-windows-exe:
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: verify-and-optimize
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12 on Windows
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build & self-test standalone AntigravityCommander.exe
+        run: python scripts/build_windows_exe.py
+
+      - name: Upload Windows executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AntigravityCommander-windows-exe
+          path: |
+            dist/AntigravityCommander.exe
+            dist/exe_selftest.json
+
   publish-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: verify-and-optimize
+    needs: [verify-and-optimize, build-windows-exe]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -113,26 +140,32 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Download built AntigravityCommander.exe from Windows runner
+        uses: actions/download-artifact@v4
+        with:
+          name: AntigravityCommander-windows-exe
+          path: dist
+
       - name: Build & verify portable ZIP bundle + SHA-256 checksums + Symbolic Machine-IR
         env:
           PYTHONPATH: src
         run: |
           python -m antigravity_compressor.cli export-bundle --repo . --verify
           python -m antigravity_compressor.cli repomix --repo . --format ir --output dist/repo-symbolic-ir.txt
-          (cd dist && sha256sum *.zip > SHA256SUMS.txt)
+          (cd dist && sha256sum AntigravityCommander.exe *.zip > SHA256SUMS.txt)
           ls -lh dist/
           cat dist/SHA256SUMS.txt
 
-      - name: Publish or update GitHub Release with verified ZIP archive
+      - name: Publish or update GitHub Release with Windows .exe & verified ZIP archive
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ github.ref_name }}
         run: |
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" dist/*.zip dist/SHA256SUMS.txt dist/repo-symbolic-ir.txt --clobber
+            gh release upload "$TAG_NAME" dist/AntigravityCommander.exe dist/*.zip dist/SHA256SUMS.txt dist/repo-symbolic-ir.txt --clobber
           else
             gh release create "$TAG_NAME" \
-              dist/*.zip dist/SHA256SUMS.txt dist/repo-symbolic-ir.txt \
+              dist/AntigravityCommander.exe dist/*.zip dist/SHA256SUMS.txt dist/repo-symbolic-ir.txt \
               --title "Antigravity Commander $TAG_NAME" \
               --generate-notes
           fi
