@@ -17,6 +17,7 @@ _BUNDLE_ROOT_FILES: tuple[str, ...] = (
     "install_commander.bat",
     "install_commander.sh",
     "README.md",
+    "WINDOWS_QUICKSTART.md",
     ".antigravityrules",
 )
 
