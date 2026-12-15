@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from .. import __version__
 from ..agents.speculative_router import OPENAI_COMPAT_PRESETS, OpenAICompatibleClient
 from ..core.budget_simulator import ExactTokenMeter
 from ..core.prompt_firewall import PromptFirewallAgent
@@ -242,7 +243,7 @@ def create_gateway_server(
                     {
                         "status": "ok",
                         "service": "antigravity-compressor-gateway",
-                        "version": "32.0.0",
+                        "version": __version__,
                         "preset": preset_key or ("custom" if upstream else "loopback"),
                     },
                 )
