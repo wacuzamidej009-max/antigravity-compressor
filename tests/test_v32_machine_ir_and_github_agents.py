@@ -113,6 +113,11 @@ class TestMachineIRAndGitHubAgents(unittest.TestCase):
             wf = (repo / ".github" / "workflows" / "ag-compress-optimizer.yml").read_text(encoding="utf-8")
             self.assertIn("ShadowSimulator", wf)
             self.assertIn("--format ir", wf)
+            self.assertIn("ai-pr-review:", wf)
+            self.assertIn("publish-release:", wf)
+            self.assertIn('tags: ["v*"]', wf)
+            self.assertIn("gh release create", wf)
+            self.assertIn("SHA256SUMS.txt", wf)
 
             statuses = {s.agent_id: s for s in hub.discover()}
             self.assertTrue(statuses["claude-code"].configured)
