@@ -30,6 +30,7 @@ from .github_agents import (
 from .history_compactor import ConversationDeltaCompactor
 from .mcp_server import MCPToolDispatcher, run_mcp_stdio
 from .memory_store import MemoryItem, ProjectMemoryStore
+from .pr_reviewer import PR_COMMENT_MARKER, PRReviewAgent, PRReviewReport
 from .repo_packer import RepoPacker, RepoPackReport
 from .response_catcher import CaughtResponse, ResponseCatcher
 from .roi_dashboard import ROIDashboard, ROISnapshot
@@ -73,6 +74,9 @@ __all__ = [
     "MCPToolDispatcher",
     "MemoryItem",
     "OutputStreamInterceptor",
+    "PRReviewAgent",
+    "PRReviewReport",
+    "PR_COMMENT_MARKER",
     "PageIndexResult",
     "PageIndexRetriever",
     "ProjectMemoryStore",

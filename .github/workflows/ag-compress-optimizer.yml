@@ -54,3 +54,43 @@ jobs:
           path: |
             shadow_report.json
             repo_symbolic_ir.txt
+
+  ai-pr-review:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: verify-and-optimize
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout PR with history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run compressed AI PR Auto-Review (Anthropic / Gemini / Static Fallback)
+        env:
+          PYTHONPATH: src
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python -m antigravity_compressor.cli review-pr \
+            --repo . \
+            --base "origin/${{ github.base_ref }}" \
+            --provider auto \
+            --post-github-pr "${{ github.event.pull_request.number }}" \
+            --github-repo "${{ github.repository }}" \
+            --output pr_review.md
+          cat pr_review.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload PR Review Markdown artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ag-compress-pr-review
+          path: pr_review.md

@@ -54,6 +54,7 @@ chmod +x install_commander.sh
 | `ag-compress calibrate --repo .` | Самокалибровка `target_window_lines` и `llmlingua_rate` по `history.db` |
 | `ag-compress repomix --repo . --format ir` | Упаковка репозитория в XML, Markdown или ультраплотный Symbolic Machine-IR |
 | `ag-compress agents list\|connect\|run --repo .` | Подключение GitHub coding-агентов (Aider, Claude Code, Codex, OpenCode, Cline/Roo, CI) |
+| `ag-compress review-pr --repo . --provider auto` | Авторевью PR через Anthropic/Gemini поверх сжатого Machine-IR с публикацией в GitHub PR |
 | `ag-compress doc spec.docx --query "..."` | Конвертация MD/HTML/CSV/DOCX/XLSX/PDF и безвекторный выбор разделов PageIndex |
 | `ag-compress memory add\|search\|list --repo .` | Эпизодическая SQLite-память проекта (решения, конвенции, грабли) |
 | `ag-compress traces --repo .` | Просмотр OpenTelemetry/Langfuse-совместимых трейсов из `.antigravity/traces.jsonl` |

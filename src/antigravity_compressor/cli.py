@@ -21,6 +21,7 @@ from .modules.git_hooks import BackgroundIndexerHook
 from .modules.github_agents import GitHubAgentHub
 from .modules.mcp_server import run_mcp_stdio
 from .modules.memory_store import ProjectMemoryStore
+from .modules.pr_reviewer import PRReviewAgent
 from .modules.repo_packer import RepoPacker
 from .modules.response_catcher import ResponseCatcher
 from .modules.roi_dashboard import ROIDashboard
@@ -146,6 +147,16 @@ def _build_parser() -> argparse.ArgumentParser:
     p_traces = sub.add_parser("traces", help="Inspect OpenTelemetry/Langfuse-compatible JSONL traces")
     p_traces.add_argument("--repo", default=".")
     p_traces.add_argument("--limit", type=int, default=10)
+
+    p_rev = sub.add_parser("review-pr", help="Run compressed AI PR auto-review via Anthropic or Gemini API")
+    p_rev.add_argument("--repo", default=".")
+    p_rev.add_argument("--base", default="origin/main", help="Git base ref for diff (default: origin/main)")
+    p_rev.add_argument("--diff-file", default=None, help="Read unified diff from file instead of running git diff")
+    p_rev.add_argument("--provider", choices=["auto", "anthropic", "gemini"], default="auto")
+    p_rev.add_argument("--model", default=None, help="Override LLM model ID")
+    p_rev.add_argument("--post-github-pr", type=int, default=None, help="GitHub PR number to upsert review comment")
+    p_rev.add_argument("--github-repo", default=None, help="GitHub repository in owner/repo format")
+    p_rev.add_argument("--output", default=None, help="Write review Markdown to file")
 
     return parser
 
@@ -428,6 +439,44 @@ def main(argv: list[str] | None = None) -> int:
             if res.stdout:
                 print(res.stdout)
             return 0 if res.returncode == 0 else 1
+
+    if args.command == "review-pr":
+        import os
+
+        agent = PRReviewAgent(Path(args.repo))
+        if args.diff_file:
+            diff_text = Path(args.diff_file).read_text(encoding="utf-8", errors="replace")
+        else:
+            diff_text = agent.collect_git_diff(base_ref=args.base)
+        if not diff_text.strip():
+            msg = "No diff changes detected for PR review."
+            if args.output:
+                Path(args.output).write_text(msg + "\n", encoding="utf-8")
+            print(msg)
+            return 0
+
+        report = agent.review(diff_text=diff_text, provider=args.provider, model=args.model)
+        if args.output:
+            out_p = Path(args.output).resolve()
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(report.review_markdown + "\n", encoding="utf-8")
+        else:
+            print(report.review_markdown)
+
+        if args.post_github_pr is not None:
+            gh_repo = args.github_repo or os.environ.get("GITHUB_REPOSITORY", "")
+            gh_token = os.environ.get("GITHUB_TOKEN", "") or os.environ.get("GITHUB_PAT", "")
+            if gh_repo and gh_token:
+                url = PRReviewAgent.post_github_pr_comment(
+                    repo=gh_repo,
+                    pr_number=int(args.post_github_pr),
+                    markdown_body=report.review_markdown,
+                    token=gh_token,
+                )
+                print(f"Posted PR review comment ({report.provider_used}/{report.model_used}) -> {url}")
+            else:
+                print("Skipping GitHub comment post: GITHUB_REPOSITORY or GITHUB_TOKEN not set.")
+        return 0
 
     return 1
 
